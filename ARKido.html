@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ARKido</title>
+<meta name="claude:search" content="ARKido is a web app for viewing 3D model files in augmented reality or VR, with camera view presets and zoom controls. Open an STL, OBJ, PLY, GLB or glTF file, see its exact width, depth, height, volume, surface area and triangle count, set units, up axis and color, then place it at true scale on a real floor through the phone camera. Works like an AR model viewer or 3D print preview tool.">
+<script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<style>
+:root{--bg:#e8ecf2;--text:#141a24;--muted:#5d6878;--accent:#2f6bff;--a2:#8b5cf6;--grid:rgba(20,30,50,.06);--glass:rgba(255,255,255,.5);--edge:rgba(255,255,255,.7);--hi:rgba(255,255,255,.8);--inset:rgba(20,30,50,.06);--chip:#fff;--shadow:0 18px 50px rgba(30,40,70,.18);color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0c1018;--text:#eef2f8;--muted:#9aa5b5;--accent:#5b8dff;--a2:#a78bfa;--grid:rgba(255,255,255,.04);--glass:rgba(28,34,46,.46);--edge:rgba(255,255,255,.12);--hi:rgba(255,255,255,.12);--inset:rgba(255,255,255,.07);--chip:rgba(255,255,255,.16);--shadow:0 18px 50px rgba(0,0,0,.55);color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0c1018;--text:#eef2f8;--muted:#9aa5b5;--accent:#5b8dff;--a2:#a78bfa;--grid:rgba(255,255,255,.04);--glass:rgba(28,34,46,.46);--edge:rgba(255,255,255,.12);--hi:rgba(255,255,255,.12);--inset:rgba(255,255,255,.07);--chip:rgba(255,255,255,.16);--shadow:0 18px 50px rgba(0,0,0,.55);color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",Roboto,"Segoe UI","Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.stage{position:relative;height:100%;overflow:hidden;background-color:var(--bg);background-image:radial-gradient(42% 36% at 16% 20%,color-mix(in srgb,var(--accent) 42%,transparent),transparent 70%),radial-gradient(48% 42% at 88% 78%,color-mix(in srgb,var(--a2) 38%,transparent),transparent 70%),radial-gradient(26% 26% at 62% 8%,color-mix(in srgb,var(--a2) 18%,transparent),transparent 70%),linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:auto,auto,auto,32px 32px,32px 32px}
+.stage.nogrid{background-size:auto,auto,auto,0 0,0 0}
+model-viewer{position:absolute;top:0;left:0;width:100%;height:calc(100% - var(--sh,0px));background:transparent}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(28px) saturate(1.8);backdrop-filter:blur(28px) saturate(1.8);border:1px solid var(--edge);box-shadow:inset 0 1px 0 var(--hi),var(--shadow);position:relative}
+.glass::before{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(160deg,var(--hi),transparent 40%);opacity:.45;pointer-events:none}
+.glass>*{position:relative;z-index:1}
+.top{position:absolute;top:0;left:0;right:0;z-index:10;display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:14px 16px;pointer-events:none}
+.top>*{pointer-events:auto}
+.mark{flex:1;font-size:1.5rem;font-weight:750;letter-spacing:-.035em;line-height:1}
+.mark span{display:block;margin-top:4px;font-size:.72rem;font-weight:500;letter-spacing:0;color:var(--muted)}
+.actions{display:flex;gap:8px}
+.icon{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;color:var(--text);cursor:pointer;padding:0}
+.icon[aria-expanded=true]{background:var(--chip)}
+.cam{display:flex;gap:2px;padding:4px;border-radius:999px}
+.cam button{min-width:38px;height:36px;padding:0 12px;border:0;border-radius:999px;background:transparent;color:var(--text);font:inherit;font-size:.86rem;font-weight:500;cursor:pointer;display:grid;place-items:center}
+.cam button:hover{background:var(--inset)}
+@media (max-width:819px){.cam{order:3;margin:0 auto}}
+@media (min-width:820px){.cam{position:absolute;left:50%;top:16px;transform:translateX(-50%)}}
+.sheet{position:absolute;top:76px;z-index:20;width:min(340px,calc(100% - 24px));max-height:calc(100% - 100px);overflow:auto;border-radius:26px;padding:20px;display:flex;flex-direction:column;gap:12px}
+@media (max-width:819px){.sheet{top:122px;max-height:calc(100% - 140px)}}
+#settings{right:12px}#library{left:12px}
+.sheet h2{margin:0 0 2px;font-size:1.25rem;font-weight:700;letter-spacing:-.02em}
+.sheet h3{margin:8px 0 0;font-size:.74rem;font-weight:600;color:var(--muted)}
+.field{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:.92rem}
+select,input[type=color]{font:inherit;font-size:.88rem;background:var(--inset);color:var(--text);border:0;border-radius:10px;height:36px;padding:0 8px}
+input[type=color]{width:52px;padding:4px}
+input[type=checkbox]{accent-color:var(--accent);width:20px;height:20px}
+input[type=range]{accent-color:var(--accent);width:52%}
+select:disabled,input:disabled{opacity:.4}
+.seg{display:flex;padding:3px;gap:3px;border-radius:12px;background:var(--inset)}
+.seg button{flex:1;border:0;border-radius:9px;padding:8px;font:inherit;font-size:.85rem;font-weight:600;background:transparent;color:var(--muted);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--chip);color:var(--text);box-shadow:0 1px 4px rgba(0,0,0,.12)}
+.btn{font:inherit;font-weight:600;border:0;border-radius:999px;padding:11px 20px;background:var(--accent);color:#fff;cursor:pointer;box-shadow:0 6px 20px color-mix(in srgb,var(--accent) 35%,transparent);transition:transform .15s,filter .15s}
+.btn:not(:disabled):hover{filter:brightness(1.08)}.btn:not(:disabled):active{transform:scale(.98)}
+.btn.big{padding:15px 22px;font-size:1rem}
+.btn.ghost{background:var(--inset);color:var(--text);box-shadow:none;padding:8px 14px;font-size:.85rem}
+.btn:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+.dock{position:absolute;left:10px;right:10px;bottom:10px;z-index:5;border-radius:28px;padding:6px 18px 18px;display:grid;gap:14px}
+@media (min-width:820px){.dock{left:50%;right:auto;transform:translateX(-50%);width:min(980px,calc(100% - 32px));grid-template-columns:1.4fr auto 260px;align-items:center;gap:28px;padding:20px 24px}}
+.grab{justify-self:center;width:56px;height:18px;border:0;padding:0;background:none;cursor:pointer}
+.grab::after{content:"";display:block;margin:7px 10px;height:4px;border-radius:2px;background:var(--muted);opacity:.45}
+@media (min-width:820px){.grab{display:none}}
+.dock.min .row,.dock.min .readout,.dock.min .sub,.dock.min .stats,.dock.min .note{display:none}
+.row{display:flex;align-items:center;gap:10px}
+.fname{flex:1;font-size:.92rem;font-weight:600;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.readout{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;margin-top:6px;font-size:1.65rem;font-weight:650;letter-spacing:-.025em;line-height:1.1;font-variant-numeric:tabular-nums}
+@media (min-width:820px){.readout{font-size:2.1rem}}
+.readout i{font-style:normal;font-weight:300;color:var(--muted);font-size:.7em}
+.readout em{font-style:normal;font-size:.42em;font-weight:500;color:var(--muted);letter-spacing:0}
+.sub{margin-top:4px;font-size:.72rem;color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(3,auto);justify-content:start;gap:4px 24px;margin:0}
+@media (min-width:820px){.stats{grid-template-columns:auto;gap:10px;padding-left:28px;border-left:1px solid var(--edge)}}
+dt{font-size:.7rem;color:var(--muted)}
+dd{margin:2px 0 0;font-size:.98rem;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.go{display:flex;flex-direction:column;gap:10px}
+.note{margin:0;font-size:.74rem;line-height:1.4;color:var(--muted)}
+#libList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+#libList li{display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:16px;background:var(--inset);cursor:pointer}
+#libList li.on{box-shadow:inset 0 0 0 2px var(--accent)}
+#libList div{flex:1;min-width:0}
+#libList b{display:block;font-size:.92rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#libList small{display:block;margin-top:2px;font-size:.74rem;color:var(--muted)}
+#libList button{border:0;background:none;color:var(--muted);font-size:1.2rem;cursor:pointer;padding:4px 6px}
+.empty{margin:0;font-size:.88rem;color:var(--muted)}
+.drop{position:absolute;inset:0;z-index:4;display:grid;place-items:center;padding:24px}
+.drop .card{max-width:400px;border-radius:32px;padding:36px 30px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px}
+.drop strong{font-size:1.8rem;font-weight:700;letter-spacing:-.03em;line-height:1.1}
+.drop span{font-size:.92rem;line-height:1.45;color:var(--muted)}
+.drop.over .card{outline:2px dashed var(--accent);outline-offset:8px}
+.hidden{display:none!important}
+#msg{position:absolute;top:126px;left:50%;transform:translateX(-50%);z-index:30;padding:10px 18px;border-radius:999px;font-size:.85rem;max-width:90%;text-align:center}
+.stage.busy::after{content:"Loading model…";position:absolute;inset:0;z-index:3;display:grid;place-items:center;font-weight:600;background:color-mix(in srgb,var(--bg) 45%,transparent);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+:root{--accent:#f03b7a;--a2:#22c58f;--a3:#ffb020;--bg:#f3f1f8;--spring:cubic-bezier(.34,1.56,.64,1)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--accent:#ff5c95;--a2:#3ee0a8;--a3:#ffc24a;--bg:#110e1a}}
+:root[data-theme="dark"]{--accent:#ff5c95;--a2:#3ee0a8;--a3:#ffc24a;--bg:#110e1a}
+.stage{background-image:radial-gradient(40% 34% at 14% 18%,color-mix(in srgb,var(--accent) 32%,transparent),transparent 70%),radial-gradient(46% 40% at 88% 82%,color-mix(in srgb,var(--a2) 32%,transparent),transparent 70%),radial-gradient(28% 26% at 72% 10%,color-mix(in srgb,var(--a3) 32%,transparent),transparent 70%),linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px)}
+model-viewer{height:100%}
+.dock.min .readout{display:flex}.dock.min .sub{display:block}
+.stage:not(.loaded) .readout,.stage:not(.loaded) .sub{display:none}
+.btn,.icon,.cam button,.seg button,.tiles button,#libList li{transition:transform .45s var(--spring),filter .2s,background-color .25s,box-shadow .25s}
+.btn:not(:disabled):active,.icon:active,.cam button:active,.tiles button:active,#libList li:active{transform:scale(.9);transition-duration:.12s}
+.btn.big:not(:disabled):active{transform:scale(.96,.88)}
+.seg button[aria-pressed=true],.tiles button[aria-pressed=true]{animation:jelly .55s var(--spring)}
+@keyframes jelly{0%{transform:scale(1)}30%{transform:scale(1.14,.86)}55%{transform:scale(.94,1.06)}75%{transform:scale(1.03,.98)}100%{transform:scale(1)}}
+.sheet:not(.hidden){animation:pop .5s var(--spring)}
+#settings{transform-origin:top right}#library{transform-origin:top left}
+.drop .card{animation:pop .6s var(--spring)}
+@keyframes pop{from{opacity:0;transform:scale(.86) translateY(-10px)}to{opacity:1;transform:none}}
+.sheet{gap:18px;width:min(360px,calc(100% - 24px))}
+.group{display:flex;flex-direction:column;gap:10px}
+.group h3{margin:0}
+.list{background:var(--inset);border-radius:18px;padding:2px 14px;gap:0}
+.li{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;font-size:.95rem;font-weight:500}
+.list .li+.li{border-top:1px solid var(--edge)}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.tiles button{border:0;background:var(--inset);border-radius:18px;padding:10px 8px;font:inherit;font-size:.82rem;font-weight:600;color:var(--text);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:8px}
+.tiles button[aria-pressed=true]{background:var(--chip);box-shadow:inset 0 0 0 2px var(--accent)}
+.pv{display:block;width:100%;height:46px;border-radius:12px;border:1px solid var(--edge)}
+.pv.light{background:linear-gradient(135deg,#fff,#efeaf6)}.pv.dark{background:linear-gradient(135deg,#2c2440,#110e1a)}.pv.auto{background:linear-gradient(135deg,#fff 50%,#1d1729 50%)}
+.lab{font-size:.85rem;font-weight:500;color:var(--muted)}
+.seg.off{opacity:.4;pointer-events:none}
+.sl{display:flex;justify-content:space-between;align-items:baseline;font-size:.95rem;font-weight:500}
+.sl output{font-size:.85rem;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
+input.sw{-webkit-appearance:none;appearance:none;flex:none;width:52px;height:32px;margin:0;border-radius:999px;background:var(--inset);box-shadow:inset 0 0 0 1px var(--edge);position:relative;cursor:pointer;transition:background-color .3s}
+input.sw::before{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:999px;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.25);transition:left .45s var(--spring),width .3s var(--spring)}
+input.sw:checked{background:var(--a2)}
+input.sw:checked::before{left:23px}
+input.sw:active::before{width:34px}
+input.sw:checked:active::before{left:15px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:30px;margin:0;background:transparent;cursor:pointer;--p:50%}
+input[type=range]::-webkit-slider-runnable-track{height:8px;border-radius:999px;background:linear-gradient(90deg,var(--accent) var(--p),var(--inset) var(--p))}
+input[type=range]::-moz-range-track{height:8px;border-radius:999px;background:linear-gradient(90deg,var(--accent) var(--p),var(--inset) var(--p))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:32px;height:22px;margin-top:-7px;border-radius:999px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.25);transition:transform .45s var(--spring)}
+input[type=range]::-moz-range-thumb{width:32px;height:22px;border:0;border-radius:999px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.25);transition:transform .45s var(--spring)}
+input[type=range]:active::-webkit-slider-thumb{transform:scale(1.35,1.2)}
+input[type=range]:active::-moz-range-thumb{transform:scale(1.35,1.2)}
+</style>
+</head>
+<body>
+<main class="app stage">
+  <model-viewer id="mv" camera-controls camera-orbit="35deg 65deg auto" min-camera-orbit="auto 0deg auto" max-camera-orbit="auto 180deg auto" interaction-prompt="none" min-field-of-view="15deg" max-field-of-view="100deg" ar ar-modes="webxr scene-viewer quick-look" ar-placement="floor" ar-scale="fixed" shadow-intensity="1" exposure="1.05" alt="Your 3D model"><span slot="ar-button"></span></model-viewer>
+  <header class="top">
+    <div class="mark">ARKido<span>AR and VR model viewer</span></div>
+    <div class="cam glass hidden" id="cam">
+      <button data-c="reset" title="Reset view (R)" aria-label="Reset view"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4"/></svg></button>
+      <button data-c="front" title="Front view (1)" aria-label="Front view">Front</button>
+      <button data-c="side" title="Side view (2)" aria-label="Side view">Side</button>
+      <button data-c="top" title="Top view (3)" aria-label="Top view">Top</button>
+      <button data-c="in" title="Zoom in (+)" aria-label="Zoom in">+</button>
+      <button data-c="out" title="Zoom out (−)" aria-label="Zoom out">−</button>
+      <button data-c="full" title="Fullscreen (F)" aria-label="Fullscreen"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    </div>
+    <div class="actions">
+      <button class="icon glass" id="libBtn" aria-label="Library" title="Library" aria-expanded="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>
+      <button class="icon glass" id="setBtn" aria-label="Settings" title="Settings" aria-expanded="false"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
+    </div>
+  </header>
+  <section class="sheet glass hidden" id="settings" aria-label="Settings">
+    <h2>Settings</h2>
+    <div class="group">
+      <h3>Theme</h3>
+      <div class="tiles" id="theme"><button data-t="auto" aria-pressed="true"><i class="pv auto"></i>Auto</button><button data-t="light" aria-pressed="false"><i class="pv light"></i>Light</button><button data-t="dark" aria-pressed="false"><i class="pv dark"></i>Dark</button></div>
+    </div>
+    <div class="group list">
+      <label class="li">Floor grid<input type="checkbox" class="sw" id="oGrid" checked></label>
+      <label class="li">Soft shadow<input type="checkbox" class="sw" id="oShadow" checked></label>
+      <label class="li">Auto-rotate<input type="checkbox" class="sw" id="oRot"></label>
+    </div>
+    <div class="group">
+      <h3>Model</h3>
+      <div class="lab">File units</div>
+      <div class="seg" id="unitSeg"><button data-v="0.001">mm</button><button data-v="0.01">cm</button><button data-v="1">m</button><button data-v="0.0254">in</button></div>
+      <div class="lab">Up axis</div>
+      <div class="seg" id="upSeg"><button data-v="z">Z up</button><button data-v="y">Y up</button></div>
+      <div class="list"><label class="li">Color<input type="color" id="color" value="#9aa7b8"></label></div>
+      <select id="unit" hidden><option value="0.001" selected>mm</option><option value="0.01">cm</option><option value="1">m</option><option value="0.0254">inch</option></select>
+      <select id="up" hidden><option value="z">Z up</option><option value="y">Y up</option></select>
+    </div>
+    <div class="group">
+      <h3>Camera</h3>
+      <div class="sl"><span>Field of view</span><output id="fovOut">45°</output></div>
+      <input type="range" id="oFov" min="20" max="100" step="1" value="45" aria-label="Field of view">
+      <div class="sl"><span>Orbit speed</span><output id="sensOut">1.0×</output></div>
+      <input type="range" id="oSens" min="0.3" max="2" step="0.1" value="1" aria-label="Orbit speed">
+    </div>
+    <p class="note">Keys: R reset, 1 front, 2 side, 3 top, + and − zoom, F fullscreen</p>
+  </section>
+  <section class="sheet glass hidden" id="library" aria-label="Library">
+    <h2>Library</h2>
+    <p class="empty" id="libEmpty">Models you open in this session appear here.</p>
+    <ul id="libList"></ul>
+  </section>
+  <div class="drop" id="drop"><div class="card glass">
+    <strong>Open a 3D model</strong>
+    <span>Drop an STL, OBJ, PLY, GLB or glTF file here, or choose one. ARKido shows it at true size.</span>
+    <button class="btn" data-open>Choose file</button>
+  </div></div>
+  <div id="msg" class="glass hidden"></div>
+  <aside class="dock glass" id="panel">
+    <button class="grab" id="grab" aria-label="Show or hide details"></button>
+    <div class="info">
+      <div class="row"><div class="fname" id="fname">No file loaded</div><button class="btn ghost" data-open>Open</button></div>
+      <div class="readout"><span id="sW">–</span><i>×</i><span id="sD">–</span><i>×</i><span id="sH">–</span><em>mm</em></div>
+      <div class="sub">Width × depth × height</div>
+    </div>
+    <dl class="stats">
+      <div><dt>Volume</dt><dd id="sV">–</dd></div>
+      <div><dt>Surface</dt><dd id="sA">–</dd></div>
+      <div><dt>Triangles</dt><dd id="sT">–</dd></div>
+    </dl>
+    <div class="go">
+      <div class="seg" id="mode"><button data-m="ar" aria-pressed="true">AR</button><button data-m="vr" aria-pressed="false">VR</button></div>
+      <button class="btn big" id="arBtn" disabled>View in your space</button>
+      <p class="note" id="note">Load a model to start.</p>
+    </div>
+  </aside>
+</main>
+<input type="file" id="file" accept=".stl,.obj,.ply,.glb,.gltf" hidden>
+<script>
+const $=id=>document.getElementById(id);
+const mv=$('mv'),drop=$('drop'),fileIn=$('file'),unit=$('unit'),up=$('up'),color=$('color'),msg=$('msg'),arBtn=$('arBtn'),note=$('note');
+const hosted=!/claude\.(ai|site|com)|claudeusercontent/.test(location.hostname);
+let tris=null,kind='',url=null,tmr;
+function toast(t){msg.textContent=t;msg.classList.remove('hidden');clearTimeout(tmr);tmr=setTimeout(()=>msg.classList.add('hidden'),4500)}
+const f2=v=>v.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+function setStats(dim,vol,area,n){
+  ['sW','sD','sH'].forEach((id,i)=>$(id).textContent=dim?f2(dim[i]*1000)+' mm':'–');
+  $('sV').textContent=vol!=null?f2(vol*1e6)+' cm³':'–';
+  $('sA').textContent=area!=null?f2(area*1e4)+' cm²':'–';
+  $('sT').textContent=n!=null?n.toLocaleString():'–';
+}
+function parseSTL(buf){
+  const dv=new DataView(buf);
+  if(buf.byteLength>=84){const n=dv.getUint32(80,true);
+    if(84+n*50===buf.byteLength){const p=new Float32Array(n*9);
+      for(let i=0;i<n;i++){const o=84+i*50+12;for(let j=0;j<9;j++)p[i*9+j]=dv.getFloat32(o+j*4,true)}return p}}
+  const t=new TextDecoder().decode(buf),re=/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g,a=[];let m;
+  while((m=re.exec(t)))a.push(+m[1],+m[2],+m[3]);
+  if(a.length<9)throw new Error('no triangles found');
+  return new Float32Array(a.slice(0,a.length-a.length%9));
+}
+function parseOBJ(t){
+  const v=[],o=[];
+  for(const l of t.split('\n')){const a=l.trim().split(/\s+/);
+    if(a[0]==='v')v.push([+a[1],+a[2],+a[3]]);
+    else if(a[0]==='f'){const ix=a.slice(1).map(s=>{const i=parseInt(s);return i<0?v.length+i:i-1});
+      for(let j=1;j+1<ix.length;j++)for(const k of[ix[0],ix[j],ix[j+1]]){if(!v[k])throw new Error('bad face index');o.push(...v[k])}}}
+  if(!o.length)throw new Error('no faces found');
+  return new Float32Array(o);
+}
+function parsePLY(buf){
+  const hdr=new TextDecoder().decode(new Uint8Array(buf,0,Math.min(buf.byteLength,65536)));
+  const e=hdr.indexOf('end_header');if(e<0)throw new Error('bad PLY header');
+  let p=hdr.indexOf('\n',e)+1,fmt,cur;const els=[];
+  for(const l of hdr.slice(0,e).split(/\r?\n/)){const t=l.trim().split(/\s+/);
+    if(t[0]==='format')fmt=t[1];
+    else if(t[0]==='element'){cur={name:t[1],n:+t[2],props:[]};els.push(cur)}
+    else if(t[0]==='property')cur.props.push(t[1]==='list'?{list:1,ct:t[2],it:t[3],name:t[4]}:{t:t[1],name:t[2]})}
+  let get;
+  if(fmt==='ascii'){const tok=new TextDecoder().decode(new Uint8Array(buf,p)).trim().split(/\s+/);let k=0;get=()=>+tok[k++]}
+  else if(fmt==='binary_little_endian'){const dv=new DataView(buf);
+    const R={char:['Int8',1],int8:['Int8',1],uchar:['Uint8',1],uint8:['Uint8',1],short:['Int16',2],int16:['Int16',2],ushort:['Uint16',2],uint16:['Uint16',2],int:['Int32',4],int32:['Int32',4],uint:['Uint32',4],uint32:['Uint32',4],float:['Float32',4],float32:['Float32',4],double:['Float64',8],float64:['Float64',8]};
+    get=t=>{const r=R[t];const v=dv['get'+r[0]](p,true);p+=r[1];return v}}
+  else throw new Error('only ASCII or little-endian PLY');
+  const V=[],F=[];
+  for(const el of els)for(let j=0;j<el.n;j++){const r={};
+    for(const pr of el.props){if(pr.list){const c=get(pr.ct),a=[];for(let q=0;q<c;q++)a.push(get(pr.it));r[pr.name]=a}else r[pr.name]=get(pr.t)}
+    if(el.name==='vertex')V.push(r.x,r.y,r.z);else if(el.name==='face')F.push(r.vertex_indices||r.vertex_index||[])}
+  const o=[];for(const f of F)for(let j=1;j+1<f.length;j++)for(const ix of[f[0],f[j],f[j+1]])o.push(V[ix*3],V[ix*3+1],V[ix*3+2]);
+  if(!o.length)throw new Error('no faces (point clouds can’t be shown)');
+  return new Float32Array(o);
+}
+function buildGLB(src,s,zUp,rgb){
+  const n=src.length/3,pos=new Float32Array(n*3),nor=new Float32Array(n*3);
+  const mn=[Infinity,Infinity,Infinity],mx=[-Infinity,-Infinity,-Infinity];
+  for(let i=0;i<n;i++){const a=src[i*3]*s,b=src[i*3+1]*s,c=src[i*3+2]*s,v=zUp?[a,c,-b]:[a,b,c];
+    for(let k=0;k<3;k++){pos[i*3+k]=v[k];if(v[k]<mn[k])mn[k]=v[k];if(v[k]>mx[k])mx[k]=v[k]}}
+  const c=[(mn[0]+mx[0])/2,mn[1],(mn[2]+mx[2])/2];
+  for(let i=0;i<pos.length;i++)pos[i]-=c[i%3];
+  for(let k=0;k<3;k++){mn[k]-=c[k];mx[k]-=c[k]}
+  let vol=0,area=0;
+  for(let a=0;a<pos.length;a+=9){
+    const ax=pos[a],ay=pos[a+1],az=pos[a+2],ux=pos[a+3]-ax,uy=pos[a+4]-ay,uz=pos[a+5]-az,vx=pos[a+6]-ax,vy=pos[a+7]-ay,vz=pos[a+8]-az;
+    let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;const l=Math.hypot(nx,ny,nz);
+    area+=l/2;vol+=(ax*nx+ay*ny+az*nz)/6;
+    if(l>0){nx/=l;ny/=l;nz/=l}else{nx=0;ny=1;nz=0}
+    for(let j=0;j<9;j+=3){nor[a+j]=nx;nor[a+j+1]=ny;nor[a+j+2]=nz}}
+  const pb=pos.byteLength,bin=new Uint8Array(pb*2);
+  bin.set(new Uint8Array(pos.buffer),0);bin.set(new Uint8Array(nor.buffer),pb);
+  const json={asset:{version:'2.0',generator:'View in AR'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0}],
+    meshes:[{primitives:[{attributes:{POSITION:0,NORMAL:1},material:0}]}],
+    materials:[{pbrMetallicRoughness:{baseColorFactor:[...rgb,1],metallicFactor:0.1,roughnessFactor:0.55},doubleSided:true}],
+    buffers:[{byteLength:bin.length}],
+    bufferViews:[{buffer:0,byteOffset:0,byteLength:pb,target:34962},{buffer:0,byteOffset:pb,byteLength:pb,target:34962}],
+    accessors:[{bufferView:0,componentType:5126,count:n,type:'VEC3',min:mn,max:mx},{bufferView:1,componentType:5126,count:n,type:'VEC3'}]};
+  const js=new TextEncoder().encode(JSON.stringify(json)),jl=Math.ceil(js.length/4)*4,total=28+jl+bin.length;
+  const out=new ArrayBuffer(total),dv=new DataView(out),u8=new Uint8Array(out);
+  dv.setUint32(0,0x46546C67,true);dv.setUint32(4,2,true);dv.setUint32(8,total,true);
+  dv.setUint32(12,jl,true);dv.setUint32(16,0x4E4F534A,true);u8.fill(0x20,20,20+jl);u8.set(js,20);
+  const o=20+jl;dv.setUint32(o,bin.length,true);dv.setUint32(o+4,0x004E4942,true);u8.set(bin,o+8);
+  return {glb:out,dim:[mx[0]-mn[0],mx[2]-mn[2],mx[1]-mn[1]],vol:Math.abs(vol),area};
+}
+function rgb(){const h=color.value;return [1,3,5].map(i=>Math.pow(parseInt(h.substr(i,2),16)/255,2.2))}
+function setSrc(b){if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(b);stage.classList.add('busy');mv.src=url;drop.classList.add('hidden');$('cam').classList.remove('hidden');$('panel').classList.remove('min')}
+function render(){
+  if(!tris)return;
+  const r=buildGLB(tris,+unit.value,up.value==='z',rgb());
+  setSrc(new Blob([r.glb],{type:'model/gltf-binary'}));
+  setStats(r.dim,r.vol,r.area,tris.length/9);
+}
+async function load(f){
+  if(!f)return;stage.classList.add('busy');await new Promise(r=>setTimeout(r,30));
+  const ext=(f.name.split('.').pop()||'').toLowerCase();
+  try{
+    if(ext==='glb'||ext==='gltf'){
+      if(ext==='gltf'&&/"uri"\s*:\s*"(?!data:)/.test(await f.text()))throw new Error('it uses separate files; export as GLB or embedded glTF');
+      tris=null;kind='gltf';setSrc(f);setStats(null);
+    }else{
+      const buf=await f.arrayBuffer();
+      const t=ext==='stl'?parseSTL(buf):ext==='obj'?parseOBJ(new TextDecoder().decode(buf)):ext==='ply'?parsePLY(buf):null;
+      if(!t)throw new Error('use STL, OBJ, PLY, GLB or glTF');
+      tris=t;kind='mesh';up.value=ext==='obj'?'y':'z';render();
+    }
+    $('fname').textContent=f.name;
+    [unit,up,color].forEach(el=>el.disabled=kind==='gltf');
+  }catch(e){stage.classList.remove('busy');toast('Couldn’t open '+f.name+': '+e.message)}
+}
+document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>fileIn.click());
+fileIn.onchange=()=>{load(fileIn.files[0]);fileIn.value=''};
+unit.onchange=up.onchange=color.onchange=render;
+let mode='ar',vrOK=false;
+navigator.xr?.isSessionSupported('immersive-vr').then(v=>{vrOK=v;updateBtn()}).catch(()=>{});
+function updateBtn(){
+  const ok=mode==='ar'?mv.canActivateAR:vrOK;
+  arBtn.textContent=mode==='ar'?'View in your space':'Enter VR';
+  arBtn.disabled=!kind||!ok;
+  note.textContent=!kind?'Load a model to start. Volume is exact for closed meshes.':ok?(mode==='ar'?'Places the model at true size on the floor.':'Shows the model at true size on the floor, 1.2 m in front of you.'):mode==='vr'?'VR needs a WebXR headset browser (Quest Browser, or Chrome/Edge with SteamVR), via https or localhost.':hosted?'AR needs Chrome on an ARCore Android phone or Safari on iPhone, via https or localhost.':'Camera AR is blocked inside Claude. Run this file from localhost on your phone.';
+}
+function seg(id,attr,fn){const g=$(id);g.onclick=e=>{const b=e.target.closest('button');if(!b)return;g.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));fn(b.dataset[attr])}}
+seg('mode','m',m=>{mode=m;updateBtn()});
+function setTheme(t){if(t==='auto')document.documentElement.removeAttribute('data-theme');else document.documentElement.dataset.theme=t;try{localStorage.setItem('theme',t)}catch(e){}$('theme').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.t===t))}
+seg('theme','t',setTheme);
+try{setTheme(localStorage.getItem('theme')||'auto')}catch(e){}
+$('oGrid').onchange=e=>document.querySelector('.stage').classList.toggle('nogrid',!e.target.checked);
+$('oRot').onchange=e=>mv.autoRotate=e.target.checked;
+$('oShadow').onchange=e=>mv.shadowIntensity=e.target.checked?1:0;
+arBtn.onclick=()=>mode==='ar'?mv.activateAR():enterVR();
+async function enterVR(){
+  if(!window.THREE||!THREE.GLTFLoader){toast('VR library didn’t load. Check your internet connection.');return}
+  try{
+    const session=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});
+    const canvas=document.createElement('canvas');canvas.style.display='none';document.body.appendChild(canvas);
+    const r=new THREE.WebGLRenderer({canvas,antialias:true});r.xr.enabled=true;r.outputEncoding=THREE.sRGBEncoding;
+    const scene=new THREE.Scene();scene.background=new THREE.Color(0x121821);
+    scene.add(new THREE.HemisphereLight(0xffffff,0x334466,1.1));const dl=new THREE.DirectionalLight(0xffffff,0.8);dl.position.set(1,3,2);scene.add(dl);
+    scene.add(new THREE.GridHelper(10,40,0x8b5cf6,0x2a3646));
+    const g=await new Promise((res,rej)=>new THREE.GLTFLoader().load(mv.src,res,undefined,rej));
+    g.scene.position.set(0,0,-1.2);scene.add(g.scene);
+    r.xr.setReferenceSpaceType('local-floor');await r.xr.setSession(session);
+    const cam=new THREE.PerspectiveCamera();
+    r.setAnimationLoop(()=>r.render(scene,cam));
+    session.addEventListener('end',()=>{r.setAnimationLoop(null);r.dispose();canvas.remove()});
+  }catch(e){toast('VR couldn’t start: '+(e.message||e))}
+}
+addEventListener('dragover',e=>{e.preventDefault();drop.classList.remove('hidden');drop.classList.add('over')});
+addEventListener('dragleave',e=>{if(!e.relatedTarget){drop.classList.remove('over');if(kind)drop.classList.add('hidden')}});
+addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');if(kind)drop.classList.add('hidden');load(e.dataTransfer.files[0])});
+mv.addEventListener('load',()=>{
+  if(kind==='gltf'){const d=mv.getDimensions();setStats([d.x,d.z,d.y])}
+  updateBtn();stage.classList.remove('busy');
+});
+mv.addEventListener('error',()=>stage.classList.remove('busy')||toast('The viewer couldn’t load that model.'));
+const stage=document.querySelector('.stage');
+const views={front:'0deg 90deg auto',side:'90deg 90deg auto',top:'0deg 1deg auto',reset:'35deg 65deg auto'};
+function cam(c){
+  if(views[c]){if(c==='reset'){mv.cameraTarget='auto auto auto';mv.fieldOfView='auto'}mv.cameraOrbit=views[c];return}
+  if(c==='in'||c==='out'){if(mv.zoom)mv.zoom(c==='in'?3:-3);return}
+  if(c==='full'){if(document.fullscreenElement)document.exitFullscreen();else if(stage.requestFullscreen)stage.requestFullscreen().catch(()=>toast('Fullscreen isn’t available here.'));else toast('Fullscreen isn’t available here.')}
+}
+$('cam').onclick=e=>{const b=e.target.closest('button');if(b)cam(b.dataset.c)};
+$('oSens').oninput=e=>mv.orbitSensitivity=+e.target.value;
+addEventListener('keydown',e=>{if(!kind||e.target.closest('input,select,textarea'))return;const k={r:'reset','1':'front','2':'side','3':'top','+':'in','=':'in','-':'out',f:'full'}[e.key.toLowerCase()];if(k){e.preventDefault();cam(k)}});
+const panel=$('panel');if(innerWidth<820)panel.classList.add('min');
+$('grab').onclick=()=>panel.classList.toggle('min');
+if(window.ResizeObserver)new ResizeObserver(()=>stage.style.setProperty('--sh',panel.offsetHeight+20+'px')).observe(panel);
+mv.addEventListener('ar-status',e=>{if(e.detail.status==='failed')toast('AR couldn’t start. Use Chrome on an ARCore Android phone or Safari on iPhone, via https or localhost.')});
+
+setStats=function(dim,vol,area,n){['sW','sD','sH'].forEach((id,i)=>$(id).textContent=dim?f2(dim[i]*1000):'–');$('sV').textContent=vol!=null?f2(vol*1e6)+' cm³':'–';$('sA').textContent=area!=null?f2(area*1e4)+' cm²':'–';$('sT').textContent=n!=null?n.toLocaleString():'–'};
+function closeSheets(){document.querySelectorAll('.sheet').forEach(x=>x.classList.add('hidden'));document.querySelectorAll('.icon').forEach(x=>x.setAttribute('aria-expanded','false'))}
+function sheet(btn,id){const s=$(id),b=$(btn);b.onclick=e=>{e.stopPropagation();const open=s.classList.contains('hidden');closeSheets();if(open){s.classList.remove('hidden');b.setAttribute('aria-expanded','true')}};s.onclick=e=>e.stopPropagation()}
+sheet('setBtn','settings');sheet('libBtn','library');
+document.addEventListener('click',closeSheets);
+addEventListener('keydown',e=>{if(e.key==='Escape')closeSheets()});
+const lib=[];let cur=null;const _load=load;
+load=async function(f){if(!f)return;await _load(f);if($('fname').textContent!==f.name)return;
+  let it=lib.find(x=>x.f.name===f.name&&x.f.size===f.size);if(!it){it={f,dims:''};lib.unshift(it)}cur=it;drawLib()};
+mv.addEventListener('load',()=>{if(cur){cur.dims=[$('sW').textContent,$('sD').textContent,$('sH').textContent].join(' × ')+' mm';drawLib()}});
+function drawLib(){const ul=$('libList');ul.textContent='';$('libEmpty').classList.toggle('hidden',lib.length>0);
+  lib.forEach(it=>{const li=document.createElement('li');if(it===cur)li.className='on';
+    const d=document.createElement('div'),b=document.createElement('b'),s=document.createElement('small'),x=document.createElement('button');
+    b.textContent=it.f.name;s.textContent=it.dims||(it.f.name.split('.').pop().toUpperCase()+' file');x.textContent='×';x.setAttribute('aria-label','Remove '+it.f.name);
+    x.onclick=e=>{e.stopPropagation();lib.splice(lib.indexOf(it),1);if(cur===it)cur=null;drawLib()};
+    li.onclick=()=>{closeSheets();load(it.f)};d.append(b,s);li.append(d,x);ul.append(li)})}
+
+function rangeFill(r){r.style.setProperty('--p',((r.value-r.min)/(r.max-r.min)*100)+'%')}
+document.querySelectorAll('input[type=range]').forEach(r=>{rangeFill(r);r.addEventListener('input',()=>rangeFill(r))});
+$('oFov').addEventListener('input',e=>{mv.fieldOfView=e.target.value+'deg';$('fovOut').textContent=e.target.value+'°'});
+$('oSens').addEventListener('input',e=>$('sensOut').textContent=(+e.target.value).toFixed(1)+'×');
+function syncSegs(){[['unitSeg',unit],['upSeg',up]].forEach(([id,sel])=>{const g=$(id);g.classList.toggle('off',sel.disabled);g.querySelectorAll('button').forEach(b=>{const on=b.dataset.v===sel.value;if((b.getAttribute('aria-pressed')==='true')!==on)b.setAttribute('aria-pressed',on)})})}
+function bindSeg(id,sel){$(id).onclick=e=>{const b=e.target.closest('button');if(!b||sel.disabled)return;sel.value=b.dataset.v;if(sel.onchange)sel.onchange();syncSegs()}}
+bindSeg('unitSeg',unit);bindSeg('upSeg',up);syncSegs();
+const _load2=load;load=async function(f){await _load2(f);if(kind){stage.classList.add('loaded');if(innerWidth<820)panel.classList.add('min')}syncSegs()};
+</script>
+</body>
+</html>
